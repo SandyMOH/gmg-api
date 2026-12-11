@@ -101,6 +101,7 @@ DB_NAME=gmg_api
 ARLO_CLIENT_ID=
 ARLO_CLIENT_SECRET=
 ARLO_PLATFORM=
+SPRAY_ACADEMY_CODE=SPRA1-OA-001 # Course code(s) for the bulk sync; separate several with commas
 
 # WordPress
 WP_URL=https://your-site.com
