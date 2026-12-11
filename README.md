@@ -37,8 +37,9 @@ gmg-api/
 │   ├── arloClient.js         Arlo API — OAuth, token keep-alive, fetching registrations
 │   ├── wpClient.js           WordPress REST API — create/update applicator posts
 │   ├── geocoder.js           Google geocoding — address to lat/lng
-│   ├── processor.js          Core Arlo registration processing
+│   ├── processor.js          Bulk sync: what to do with each registration
 │   ├── registrationHandler.js Webhook registration handler
+│   ├── registrationStatus.js  Reads a registration's status/progress fields (Arlo debugging)
 │   ├── syncRunner.js         Bulk sync runner
 │   ├── db.js                 MySQL — applicants, submissions, reviewer tokens
 │   ├── auth.js               HMAC-signed session tokens (24h)
@@ -61,7 +62,7 @@ gmg-api/
 │   ├── spraying.js           Direct WP approval (legacy path)
 │   └── test.js               Test endpoints (dev only)
 ├── middleware/
-│   ├── apiSecret.js          x-api-secret header guard
+│   ├── apiSecret.js          x-api-secret and x-admin-secret header guards
 │   └── reviewerAuth.js       Cookie session guard
 └── logs/                     Dated log files (gmg-api-YYYY-MM-DD.log)
 ```
@@ -104,6 +105,7 @@ DB_NAME=gmg_api
 ARLO_CLIENT_ID=
 ARLO_CLIENT_SECRET=
 ARLO_PLATFORM=
+ARLO_WEBHOOK_DEBUG=false      # true = log each updated registration's status and progress
 SPRAY_ACADEMY_CODE=SPRA1-OA-001 # Course code(s) for the bulk sync; separate several with commas
 
 # WordPress
@@ -116,6 +118,7 @@ GOOGLE_MAPS_API_KEY=
 
 # Auth
 API_SECRET=                   # Header secret for /api/applicants and /api/arlo/keep-alive
+ADMIN_API_SECRET=             # Header secret for staff-only endpoints (logs, sync, Arlo debugging). Must differ from API_SECRET
 REVIEWER_PASSWORD=            # Reviewer login password
 SESSION_SECRET=               # Min 32 chars — signs session cookies
 
@@ -157,6 +160,7 @@ STORAGE_MODE=local
 ```bash
 npm start          # production
 npm run dev        # dev with nodemon
+npm test           # unit tests
 ```
 
 ### Bulk sync (one-off CLI)
@@ -171,8 +175,10 @@ Sync for real:
 npm run sync
 ```
 
-> The bulk sync writes passed applicants straight to the WordPress directory. It does
-> **not** create applicant records or send welcome emails. To re-process a single
+> The bulk sync does **not** create applicant records or change the WordPress directory;
+> only reviewer approval adds people there. It **does** email a welcome, without a
+> submission link, to everyone who passed and has no Arlo certificate, every time it runs.
+> To re-process a single
 > registration through the normal pipeline, replay its webhook instead (see
 > [Replaying a registration](#replaying-a-registration)).
 
@@ -184,7 +190,7 @@ npm run sync
 |---|---|---|---|
 | `GET` | `/` | — | Health check + endpoint list |
 | `GET` | `/api/status` | — | Uptime, last sync, counters |
-| `GET` | `/api/logs` | — | Tail today's log (`?date=YYYY-MM-DD&limit=100`) |
+| `GET` | `/api/logs` | Admin secret | Tail today's log (`?date=YYYY-MM-DD&limit=100`) |
 
 ### Auth
 
@@ -198,16 +204,17 @@ npm run sync
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/syncs` | — | Run full Arlo → WordPress sync |
-| `POST` | `/api/syncs/dry` | — | Dry run (no writes) |
-| `GET` | `/api/syncs/history` | — | Last 10 sync results (`?limit=N`) |
+| `POST` | `/api/syncs` | Admin secret | Run the bulk sync |
+| `POST` | `/api/syncs/dry` | Admin secret | Dry run (no writes) |
+| `GET` | `/api/syncs/history` | Admin secret | Last 10 sync results (`?limit=N`) |
 
 ### Arlo / Webhook
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `POST` | `/api/arlo/webhook` | — | Receives Arlo webhook events |
-| `GET` | `/api/arlo/api/webhook/history` | — | Last 20 webhook events (`?limit=N`) |
+| `GET` | `/api/arlo/api/webhook/history` | Admin secret | Last 20 webhook events (`?limit=N`) |
+| `GET` | `/api/arlo/registrations/:id/status` | Admin secret | What Arlo says about one registration's status and progress |
 | `POST` | `/api/arlo/keep-alive` | API secret | Force an Arlo token refresh (called by the Hostinger cron) |
 
 Webhook history is in memory, so it resets when the server restarts.
@@ -241,7 +248,7 @@ Body: `multipart/form-data` with `submissionId`, `fileType` (`image` or `video`)
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/spraying/approve` | — | Direct WP approval by Arlo registration ID |
+| `POST` | `/api/spraying/approve` | Admin secret | Direct WP approval by Arlo registration ID |
 
 ## Authentication
 
@@ -251,6 +258,10 @@ time-limited email token (`POST /api/auth/token`). A signed HMAC cookie is set (
 **API secret** — `GET /api/applicants` and related protected routes require the header
 `x-api-secret: <API_SECRET>` for machine-to-machine access from the frontend. The
 `/api/arlo/keep-alive` endpoint uses the same header.
+
+**Admin secret** — staff-only endpoints require `x-admin-secret: <ADMIN_API_SECRET>`.
+The API secret isn't enough for these: the frontend's public proxy adds it to every request
+it forwards. If `ADMIN_API_SECRET` isn't set, these endpoints return 500.
 
 **Reviewer tokens** — single-use, time-limited (default 7 days, set by
 `REVIEWER_TOKEN_EXPIRY_DAYS`) tokens emailed to the reviewer when an applicant submits.
@@ -360,6 +371,25 @@ Check the result with `GET /api/arlo/api/webhook/history`: the newest entry shou
 `"ok": true`. Only replay once. Every successful replay creates a new applicant record
 and emails the applicant again. Use curl rather than Postman: Hostinger's CDN blocks
 Postman's default User-Agent with a 403.
+
+### Inspecting a registration
+
+To see what Arlo says about a learner's status, outcome and progress:
+
+```bash
+curl -H "x-admin-secret: <ADMIN_API_SECRET>" https://api.thermal-xr.com/api/arlo/registrations/<ARLO_ID>/status
+```
+
+On the server, `node scripts/inspect-registration.js <ARLO_ID>` prints the same. Don't run it
+locally against a copy of the production database: Arlo's refresh token is single-use, so
+production would lose its login.
+
+To record the same fields each time Arlo sends `Registration.Updated`, set
+`ARLO_WEBHOOK_DEBUG=true`, restart, and look for `[ARLO DEBUG]` in the logs:
+
+```bash
+curl -H "x-admin-secret: <ADMIN_API_SECRET>" "https://api.thermal-xr.com/api/logs?limit=500" | grep -o '[^"]*ARLO DEBUG[^"]*'
+```
 
 ## Error Alerts
 

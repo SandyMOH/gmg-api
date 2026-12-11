@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const router = express.Router();
 const { state } = require('../lib/state');
+const { requireAdminSecret } = require('../middleware/apiSecret');
 
 router.get('/', (req, res) => {
   res.json({
@@ -51,7 +52,7 @@ router.get('/api/status', (req, res) => {
   });
 });
 
-router.get('/api/logs', (req, res) => {
+router.get('/api/logs', requireAdminSecret, (req, res) => {
   const date = req.query.date || new Date().toISOString().split('T')[0];
   // Note: Adjust path based on your folder structure if logs is at the root
   const logFile = path.join(__dirname, '../logs', `gmg-api-${date}.log`);

@@ -12,7 +12,7 @@ const systemRoutes = require('./routes/system');
 const sprayingRoutes = require('./routes/spraying');
 const testRoutes = require('./routes/test');
 const applicantRoutes = require('./routes/applicant');
-const { requireApiSecret } = require('./middleware/apiSecret');
+const { requireApiSecret, requireAdminSecret } = require('./middleware/apiSecret');
 const authRoutes = require('./routes/auth');
 const reviewRoutes = require('./routes/review');
 const uploadRoutes = require('./routes/upload');
@@ -38,8 +38,8 @@ app.use('/api/auth', authRoutes);
 app.use('/api/applicants', requireApiSecret, applicantRoutes);  
 app.use('/api/reviews', reviewRoutes);        
 app.use('/api/uploads', uploadRoutes);        
-app.use('/api/syncs', syncRoutes);           
-app.use('/api/spraying', sprayingRoutes);     
+app.use('/api/syncs', requireAdminSecret, syncRoutes);           
+app.use('/api/spraying', requireAdminSecret, sprayingRoutes);     
 app.use('/api/arlo', arloRoutes);
 
 if (process.env.NODE_ENV !== "production") {
