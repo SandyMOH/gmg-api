@@ -2,7 +2,7 @@ const express = require("express");
 const router = express.Router();
 const { requireReviewer } = require("../middleware/reviewerAuth");
 const { getSubmission, updateSubmissionStatus, updateSubmission, resetSubmission, countCertificatesForYear } = require("../lib/db");
-const { sendRejectionEmail, sendErrorAlert, submissionAlertData } = require("../lib/emailSender");
+const { sendApprovalEmail, sendRejectionEmail, sendErrorAlert, submissionAlertData } = require("../lib/emailSender");
 const { wp, geocoder } = require("../lib/clients");
 
 
@@ -40,6 +40,7 @@ router.post("/:submissionId/approve", requireReviewer, async (req, res) => {
     });
 
     // 3. Add applicant to WordPress certified applicator directory
+    let inDirectory = false;
     try {
       const gmapLocation = [
         submission.address,
@@ -77,6 +78,7 @@ router.post("/:submissionId/approve", requireReviewer, async (req, res) => {
         gmapLocation,
         ...(geo ? { lat: geo.lat, lng: geo.lng } : {}),
       });
+      inDirectory = true;
       console.log(`[WP] Added applicant ${licenseNumber} to certified applicator directory`);
     } catch (wpError) {
       console.error("[WP] Failed to add applicant:", wpError.message);
@@ -90,7 +92,31 @@ router.post("/:submissionId/approve", requireReviewer, async (req, res) => {
       // Don't fail the whole request — log and continue
     }
 
-    // 4. Trigger Arlo certificate generation [SKIPPED FOR NOW]
+    // 4. Email the applicant. A failure here must not fail the request — they're already approved
+    let emailError = null;
+    try {
+      const emailResult = await sendApprovalEmail({
+        name: submission.name,
+        email: submission.email,
+        licenseNumber,
+        certificationDate,
+        inDirectory,
+        courseCode: submission.course_code,
+      });
+      if (!emailResult.sent) emailError = emailResult.error || "unknown";
+    } catch (err) {
+      emailError = err.message;
+    }
+    if (emailError) {
+      console.error("[EMAIL] Failed to send approval email:", emailError);
+      await sendErrorAlert(
+        "Send Approval Email",
+        `Application was approved (license ${licenseNumber}) but the applicant was NOT emailed: ${emailError}`,
+        submissionAlertData(submission, { status: "approved", licenseNumber })
+      ).catch(() => {});
+    }
+
+    // 5. Trigger Arlo certificate generation [SKIPPED FOR NOW]
     // TODO: Arlo's REST API supports generating registration certificates/reports.
     // We'd call something like arloClient.generateCertificate({ registrationId, licenseNumber, certDate })
     // and either store the returned PDF URL or push it back to the applicant. Leaving as placeholder.
@@ -151,6 +177,7 @@ router.post("/:submissionId/reject", requireReviewer, async (req, res) => {
         email: submission.email,
         reviewerNotes: reviewerNotes || "",
         newApplyLink,
+        courseCode: submission.course_code,
       });
       console.log("[EMAIL] Sent rejection email to:", submission.email);
     } catch (emailError) {

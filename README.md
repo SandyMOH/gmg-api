@@ -22,7 +22,8 @@ Applicant clicks submission link
     └── Submits application
 
 Reviewer gets notified by email (with time-limited review link)
-    ├── Approve → assigns GMG-TXR-YYYY-NNNN license, adds to WordPress directory
+    ├── Approve → assigns GMG-TXR-YYYY-NNNN license, adds to WordPress directory,
+    │             emails the applicant their license number + directory link
     └── Reject  → sends feedback + new submission link to applicant
 ```
 
@@ -42,7 +43,9 @@ gmg-api/
 │   ├── db.js                 MySQL — applicants, submissions, reviewer tokens
 │   ├── auth.js               HMAC-signed session tokens (24h)
 │   ├── clients.js            Shared Arlo/WP/geocoder instances
-│   ├── emailSender.js        Emails — congrats, fail, rejection, reviewer notify, error alerts
+│   ├── courseCodes.js        Accepted course codes + email language per course
+│   ├── emailLocales/         Applicant email wording — English, French, Italian
+│   ├── emailSender.js        Emails — welcome, fail, approval, rejection, reviewer notify, error alerts
 │   ├── teamsAlert.js         Error alerts to a Microsoft Teams channel
 │   ├── logger.js             Dated file logging
 │   ├── state.js              In-memory sync/webhook history
@@ -124,6 +127,8 @@ SMTP_PASSWORD=
 EMAIL_FROM=
 REVIEWER_EMAIL=               # Who gets notified when an application is submitted
 REVIEWER_TOKEN_EXPIRY_DAYS=7
+
+LINK_DIRECTORY=               # Directory page linked in the approval email (empty = Find an Applicator page)
 
 # Error alerts (always written to the log; see "Error Alerts" below)
 TEAMS_WEBHOOK_URL=            # Teams Workflows webhook URL (empty = Teams alerts off)
@@ -257,7 +262,7 @@ Five tables, auto-created on startup:
 
 ```
 applicants        — one row per Arlo registrant
-  id, arlo_registration_id, license_number, certification_date,
+  id, arlo_registration_id, course_code, license_number, certification_date,
   name, email, phone_number, company, address, suburb, city, state, post_code, country
 
 submissions       — one per applicant (reset on rejection, new code issued)

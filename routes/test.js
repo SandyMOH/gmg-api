@@ -3,7 +3,7 @@ const router = express.Router();
 const { log } = require('../lib/logger');
 const { state, MAX_WEBHOOK_HISTORY, pushHistory } = require('../lib/state');
 const { handleRegistration } = require('../lib/registrationHandler');
-const { sendWelcomeEmail } = require('../lib/emailSender');
+const { sendWelcomeEmail, sendApprovalEmail } = require('../lib/emailSender');
 const { arlo } = require('../lib/clients');
 
 router.get('/', async (req, res) => {
@@ -35,10 +35,15 @@ router.get('/arlo-registration', async (req, res) => {
 
 router.get('/email', async (req, res) => {
   const name = req.query.name || 'Test';
+  const courseCode = req.query.course; // picks the email language, e.g. ?course=SPRA2-OA-001
   log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   log(`TEST EMAIL: sending sample to test recipient (name: ${name})`);
 
-  const result = await sendWelcomeEmail({ fullName: `${name} Applicant`, email: 'real-applicant@example.com', uniqueCode: null });
+  const fullName = `${name} Applicant`;
+  const email = 'real-applicant@example.com';
+  const result = req.query.type === 'approve'
+    ? await sendApprovalEmail({ name: fullName, email, licenseNumber: 'GMG-TXR-TEST', certificationDate: new Date().toISOString(), inDirectory: true, courseCode })
+    : await sendWelcomeEmail({ fullName, email, uniqueCode: null, courseCode });
   res.json({ message: 'Test email attempt complete', result });
 });
 

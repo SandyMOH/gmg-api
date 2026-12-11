@@ -7,7 +7,8 @@
     "start": "node index.js",
     "dev": "nodemon index.js",
     "sync": "node sync.js",
-    "sync:dry": "node sync.js --dry-run"
+    "sync:dry": "node sync.js --dry-run",
+    "test:emails": "node scripts/sendTestEmails.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1073.0",
