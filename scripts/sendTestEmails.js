@@ -20,6 +20,7 @@ process.env.EMAIL_TEST_MODE = 'true';
 process.env.REVIEWER_EMAIL = process.env.REVIEWER_EMAIL || 'reviewer@example.com';
 
 const { COURSE_LANGUAGES } = require('../lib/courseCodes');
+const { buildApplyLink } = require('../lib/applyLink');
 const {
   sendWelcomeEmail, sendFailEmail, sendApprovalEmail, sendRejectionEmail, notifyReviewer,
 } = require('../lib/emailSender');
@@ -35,7 +36,7 @@ const APPLICANT_EMAILS = {
     name, email, licenseNumber: 'GMG-TXR-TEST', certificationDate: today, inDirectory: true, courseCode,
   }),
   reject: (courseCode) => sendRejectionEmail({
-    name, email, reviewerNotes: 'Sample feedback from the reviewer.', newApplyLink: 'https://example.com/apply/TEST', courseCode,
+    name, email, reviewerNotes: 'Sample feedback from the reviewer.', newApplyLink: buildApplyLink('TEST', courseCode), courseCode,
   }),
 };
 

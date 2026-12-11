@@ -3,6 +3,7 @@ const router = express.Router();
 const { requireReviewer } = require("../middleware/reviewerAuth");
 const { getSubmission, updateSubmissionStatus, updateSubmission, resetSubmission, countCertificatesForYear } = require("../lib/db");
 const { sendApprovalEmail, sendRejectionEmail, sendErrorAlert, submissionAlertData } = require("../lib/emailSender");
+const { buildApplyLink } = require("../lib/applyLink");
 const { wp, geocoder } = require("../lib/clients");
 
 
@@ -167,8 +168,7 @@ router.post("/:submissionId/reject", requireReviewer, async (req, res) => {
     const newUniqueCode = await resetSubmission(submissionId);
 
     // 3. Build new apply link
-    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
-    const newApplyLink = `${frontendUrl}/apply/${newUniqueCode}`;
+    const newApplyLink = buildApplyLink(newUniqueCode, submission.course_code);
 
     // 4. Send rejection email to applicant with new submit link
     try {
