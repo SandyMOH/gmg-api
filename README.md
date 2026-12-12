@@ -40,6 +40,9 @@ gmg-api/
 │   ├── processor.js          Bulk sync: what to do with each registration
 │   ├── registrationHandler.js Webhook registration handler
 │   ├── registrationStatus.js  Reads a registration's status/progress fields (Arlo debugging)
+│   ├── registrationLock.js   Handles one registration at a time
+│   ├── elearning.js          The rule for "passed the eLearning"
+│   ├── elearningPoller.js    Hourly eLearning check, in case a webhook is missed
 │   ├── syncRunner.js         Bulk sync runner
 │   ├── db.js                 MySQL — applicants, submissions, reviewer tokens
 │   ├── auth.js               HMAC-signed session tokens (24h)
@@ -106,6 +109,8 @@ ARLO_CLIENT_ID=
 ARLO_CLIENT_SECRET=
 ARLO_PLATFORM=
 ARLO_WEBHOOK_DEBUG=false      # true = log each updated registration's status and progress
+REQUIRE_ELEARNING_BEFORE_SUBMISSION=true # false = applicants can submit, and be approved, without passing the eLearning
+ELEARNING_EMAILS_ENABLED=false # true = "Next steps" email on passing the eLearning (see "eLearning Tracking")
 SPRAY_ACADEMY_CODE=SPRA1-OA-001 # Course code(s) for the bulk sync; separate several with commas
 
 # WordPress
@@ -161,6 +166,7 @@ STORAGE_MODE=local
 npm start          # production
 npm run dev        # dev with nodemon
 npm test           # unit tests
+npm run preview:emails  # save every email in every language to previews/
 ```
 
 ### Bulk sync (one-off CLI)
@@ -214,6 +220,7 @@ npm run sync
 |---|---|---|---|
 | `POST` | `/api/arlo/webhook` | — | Receives Arlo webhook events |
 | `GET` | `/api/arlo/api/webhook/history` | Admin secret | Last 20 webhook events (`?limit=N`) |
+| `POST` | `/api/arlo/check-elearning` | Admin secret | Run the hourly eLearning check now (`?backfill=true` for applicants of any age, without emailing them) |
 | `GET` | `/api/arlo/registrations/:id/status` | Admin secret | What Arlo says about one registration's status and progress |
 | `POST` | `/api/arlo/keep-alive` | API secret | Force an Arlo token refresh (called by the Hostinger cron) |
 
@@ -274,7 +281,10 @@ Five tables, auto-created on startup:
 ```
 applicants        — one row per Arlo registrant
   id, arlo_registration_id, course_code, license_number, certification_date,
-  name, email, phone_number, company, address, suburb, city, state, post_code, country
+  name, email, phone_number, company, address, suburb, city, state, post_code, country,
+  elearning_status (not_started | in_progress | passed), elearning_passed_at,
+  arlo_certificate_sent_at, next_steps_email_sent_at, fail_email_sent_at,
+  welcome_email_pending, next_steps_email_pending (1 = due but not sent yet)
 
 submissions       — one per applicant (reset on rejection, new code issued)
   id, applicant_id, unique_code, video_url,
@@ -292,6 +302,55 @@ oauth_tokens      — current Arlo refresh token (one row, provider = 'arlo')
 ```
 
 License numbers follow the format `GMG-TXR-YYYY-NNNN` (sequential within the year).
+
+## eLearning Tracking
+
+Each `Registration.Updated` webhook re-reads the registration and updates
+`applicants.elearning_status`. It only moves forward: once passed, later changes in Arlo
+don't undo it. The rule for "passed" is `isElearningPassed` in `lib/elearning.js`.
+
+Every hour (at :15) the server also re-checks applicants from the last 60 days who haven't
+passed, and retries welcome and "Next steps" emails that failed to send. Look for
+`[ELEARNING]` in the logs. As a backup for when the app is asleep, add a Hostinger cron job:
+
+```bash
+curl -fsS -X POST -H "x-admin-secret: <ADMIN_API_SECRET>" https://api.thermal-xr.com/api/arlo/check-elearning
+```
+
+### The gate
+
+Unless `REQUIRE_ELEARNING_BEFORE_SUBMISSION=false`, applicants who haven't passed:
+
+- see a "Please complete the Spray Academy eLearning first" page on their submission link
+  (`GET /api/applicants/code/:code` returns `elearningRequired: true` and the eLearning link)
+- can't upload or submit (`403` with `code: "elearning_required"`)
+- can't be approved; rejecting still works
+
+The reviewer portal shows each applicant's eLearning status. It's on by default, so set it to
+`false` before deploying, and keep it off until `isElearningPassed` is confirmed and the
+backfill has run. Otherwise it blocks every applicant who has already passed.
+
+### Switching on the new emails
+
+| `ELEARNING_EMAILS_ENABLED` | Welcome email | When the eLearning is passed |
+|---|---|---|
+| not `true` (default) | All five steps, with the submission link | Nothing is sent |
+| `true` | The eLearning only | "Next steps" email, with the submission link |
+
+1. Confirm `isElearningPassed` matches what Arlo really sends. If it's wrong, nobody new
+   would get their submission link.
+2. Record everyone who has already passed, without emailing them:
+   ```bash
+   curl -X POST -H "x-admin-secret: <ADMIN_API_SECRET>" "https://api.thermal-xr.com/api/arlo/check-elearning?backfill=true"
+   ```
+   Wait for `[ELEARNING] Backfill: ...` in the logs.
+3. Set `ELEARNING_EMAILS_ENABLED=true` and `REQUIRE_ELEARNING_BEFORE_SUBMISSION=true`, and restart.
+
+Don't switch it back off afterwards: anyone sent the short welcome email who then passes
+wouldn't get their submission link.
+
+To try it locally, open `/tests/elearning-passed?id=<ARLO_ID>` for an existing applicant. Set
+`EMAIL_TEST_MODE=true` first, or it emails them.
 
 ## Arlo Token
 
@@ -368,8 +427,8 @@ curl -X POST https://api.thermal-xr.com/api/arlo/webhook \
 ```
 
 Check the result with `GET /api/arlo/api/webhook/history`: the newest entry should show
-`"ok": true`. Only replay once. Every successful replay creates a new applicant record
-and emails the applicant again. Use curl rather than Postman: Hostinger's CDN blocks
+`"ok": true`. Replaying is safe: it never creates a second applicant or repeats an email that
+was already sent. Use curl rather than Postman: Hostinger's CDN blocks
 Postman's default User-Agent with a 403.
 
 ### Inspecting a registration

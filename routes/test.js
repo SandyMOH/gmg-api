@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { log } = require('../lib/logger');
 const { state, MAX_WEBHOOK_HISTORY, pushHistory } = require('../lib/state');
-const { handleRegistration } = require('../lib/registrationHandler');
+const { handleRegistration, simulateElearningPassed } = require('../lib/registrationHandler');
 const { sendWelcomeEmail, sendApprovalEmail } = require('../lib/emailSender');
 const { arlo } = require('../lib/clients');
 
@@ -17,6 +17,16 @@ router.get('/', async (req, res) => {
   pushHistory(state.webhookHistory, { type: 'test', registrationId: id, time: new Date().toISOString(), result }, MAX_WEBHOOK_HISTORY);
 
   res.json(result);
+});
+
+// Pretends Arlo said this applicant passed the eLearning: /tests/elearning-passed?id=32
+router.get('/elearning-passed', async (req, res) => {
+  const { id } = req.query;
+  if (!id) return res.status(400).json({ error: 'Provide a registration ID: /tests/elearning-passed?id=32' });
+
+  log(`TEST: simulating eLearning passed for registration ${id}`);
+  const result = await simulateElearningPassed(id);
+  res.status(result.ok ? 200 : 404).json(result);
 });
 
 router.get('/arlo-registration', async (req, res) => {

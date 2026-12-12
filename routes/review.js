@@ -4,6 +4,7 @@ const { requireReviewer } = require("../middleware/reviewerAuth");
 const { getSubmission, updateSubmissionStatus, updateSubmission, resetSubmission, countCertificatesForYear } = require("../lib/db");
 const { sendApprovalEmail, sendRejectionEmail, sendErrorAlert, submissionAlertData } = require("../lib/emailSender");
 const { buildApplyLink } = require("../lib/applyLink");
+const { elearningRequired } = require("../lib/elearning");
 const { wp, geocoder } = require("../lib/clients");
 
 
@@ -25,6 +26,9 @@ router.post("/:submissionId/approve", requireReviewer, async (req, res) => {
     if (!submission) return res.status(404).json({ error: "Submission not found" });
     if (submission.status !== "submitted") {
       return res.status(400).json({ error: `Cannot review — current status is "${submission.status}"` });
+    }
+    if (elearningRequired(submission)) {
+      return res.status(400).json({ error: "The applicant hasn't passed the Spray Academy eLearning yet", ok: false });
     }
 
     const now = new Date();

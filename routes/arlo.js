@@ -3,6 +3,7 @@ const router = express.Router();
 const { log } = require('../lib/logger');
 const { state, MAX_WEBHOOK_HISTORY, pushHistory } = require('../lib/state');
 const { handleRegistration } = require('../lib/registrationHandler');
+const { pollElearning, isPolling } = require('../lib/elearningPoller');
 const { arlo } = require('../lib/clients');
 const { logRegistrationStatus, pickRegistrationStatus } = require('../lib/registrationStatus');
 const { requireApiSecret, requireAdminSecret } = require('../middleware/apiSecret');
@@ -11,6 +12,15 @@ const { requireApiSecret, requireAdminSecret } = require('../middleware/apiSecre
 router.post('/keep-alive', requireApiSecret, async (req, res) => {
   const ok = await arlo.keepAlive('external');
   res.status(ok ? 200 : 500).json({ ok, error: ok ? undefined : arlo.lastAuthError });
+});
+
+// Starts the eLearning check that also runs hourly, e.g. from a Hostinger cron job.
+// ?backfill=true checks applicants of any age, without emailing those found to have passed.
+// Answers straight away, as it can take minutes: the result goes to the log.
+router.post('/check-elearning', requireAdminSecret, (req, res) => {
+  if (isPolling()) return res.status(409).json({ error: 'A check is already running', ok: false });
+  pollElearning({ backfill: req.query.backfill === 'true' });
+  res.status(202).json({ ok: true, message: 'Check started. See the log for the result.' });
 });
 
 router.get('/api/webhook/history', requireAdminSecret, (req, res) => {

@@ -16,6 +16,7 @@ const { requireApiSecret, requireAdminSecret } = require('./middleware/apiSecret
 const authRoutes = require('./routes/auth');
 const reviewRoutes = require('./routes/review');
 const uploadRoutes = require('./routes/upload');
+const { startElearningPoller } = require('./lib/elearningPoller');
 const { initTables } = require('./lib/db'); 
 
 const PORT = process.env.PORT || 3000;
@@ -48,6 +49,7 @@ if (process.env.NODE_ENV !== "production") {
 
 async function start() {
   await initTables();
+  startElearningPoller();
   app.listen(PORT, () => {
     log('');
     log('========================================');

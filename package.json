@@ -9,7 +9,8 @@
     "test": "node --test \"test/*.test.js\"",
     "sync": "node sync.js",
     "sync:dry": "node sync.js --dry-run",
-    "test:emails": "node scripts/sendTestEmails.js"
+    "test:emails": "node scripts/sendTestEmails.js",
+    "preview:emails": "node scripts/sendTestEmails.js --preview"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1073.0",

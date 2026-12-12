@@ -7,6 +7,7 @@ const {
 } = require("../lib/db");
 const { requireReviewer } = require("../middleware/reviewerAuth");
 const { notifyReviewer, sendErrorAlert, submissionAlertData } = require("../lib/emailSender");
+const { ELEARNING_LINK, ELEARNING_REQUIRED_MESSAGE, elearningRequired } = require("../lib/elearning");
 
 // GET /api/applicants/code/:code — lookup submission by unique code (for applicant form)
 router.get("/code/:code", async (req, res) => {
@@ -21,7 +22,8 @@ router.get("/code/:code", async (req, res) => {
       return res.status(404).json({ error: "Application not found. This link may be invalid.", ok: false });
     }
 
-    return res.json({ submission, ok: true });
+    // elearningRequired: the applicant can't upload, submit or be approved until they pass
+    return res.json({ submission, elearningRequired: elearningRequired(submission), elearningLink: ELEARNING_LINK, ok: true });
   } catch (error) {
     console.error("Lookup error:", error);
     return res.status(500).json({ error: "Failed to load application", ok: false });
@@ -39,6 +41,9 @@ router.post("/:id/submit", async (req, res) => {
     if (!submission) return res.status(404).json({ error: "Submission not found", ok: false });
     if (submission.status !== "pending") {
       return res.status(400).json({ error: "This application has already been submitted", ok: false });
+    }
+    if (elearningRequired(submission)) {
+      return res.status(403).json({ error: ELEARNING_REQUIRED_MESSAGE, code: "elearning_required", ok: false });
     }
     if (!submission.images?.length || !submission.video_url) {
       return res.status(400).json({ error: "Please upload at least one image and a video before submitting", ok: false  });
