@@ -4,6 +4,7 @@ const multer = require("multer");
 const { uploadFile } = require("../lib/storage");
 const { getSubmission, updateSubmissionFiles, addSubmissionImages } = require("../lib/db");
 const { sendErrorAlert, submissionAlertData } = require("../lib/emailSender");
+const { ELEARNING_REQUIRED_MESSAGE, elearningRequired } = require("../lib/elearning");
 
 // Size limits per file type
 const FILE_SIZE_LIMITS = {
@@ -69,6 +70,9 @@ router.post("/", handleUpload, async (req, res) => {
 
     submission = await getSubmission(submissionId);
     if (!submission) return res.status(404).json({ error: "Submission not found", ok: false });
+    if (elearningRequired(submission)) {
+      return res.status(403).json({ error: ELEARNING_REQUIRED_MESSAGE, code: "elearning_required", ok: false });
+    }
 
     // Validate every file before uploading any of them
     for (const file of files) {

@@ -28,3 +28,6 @@ Thumbs.db
 
 #data
 data/
+
+# Email previews
+previews/

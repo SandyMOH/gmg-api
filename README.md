@@ -22,8 +22,8 @@ Applicant clicks submission link
     └── Submits application
 
 Reviewer gets notified by email (with time-limited review link)
-    ├── Approve → assigns GMG-TXR-YYYY-NNNN license, adds to WordPress directory,
-    │             emails the applicant their license number + directory link
+    ├── Approve → assigns GMG-TXR-YYYY-NNNN certificate number, stores the PDF certificate,
+    │             adds to WordPress directory (with consent), emails the certificate
     └── Reject  → sends feedback + new submission link to applicant
 ```
 
@@ -37,8 +37,14 @@ gmg-api/
 │   ├── arloClient.js         Arlo API — OAuth, token keep-alive, fetching registrations
 │   ├── wpClient.js           WordPress REST API — create/update applicator posts
 │   ├── geocoder.js           Google geocoding — address to lat/lng
-│   ├── processor.js          Core Arlo registration processing
+│   ├── processor.js          Bulk sync: what to do with each registration
 │   ├── registrationHandler.js Webhook registration handler
+│   ├── registrationStatus.js  Reads a registration's status/progress fields (Arlo debugging)
+│   ├── registrationLock.js   Handles one registration at a time
+│   ├── elearning.js          The rule for "passed the eLearning"
+│   ├── elearningPoller.js    Hourly eLearning check, in case a webhook is missed
+│   ├── approval.js           Approving: number, certificate, directory, email
+│   ├── certificate.js        The PDF certificate (pdf-lib)
 │   ├── syncRunner.js         Bulk sync runner
 │   ├── db.js                 MySQL — applicants, submissions, reviewer tokens
 │   ├── auth.js               HMAC-signed session tokens (24h)
@@ -49,7 +55,7 @@ gmg-api/
 │   ├── teamsAlert.js         Error alerts to a Microsoft Teams channel
 │   ├── logger.js             Dated file logging
 │   ├── state.js              In-memory sync/webhook history
-│   └── storage.js            File storage (local or SharePoint)
+│   └── storage.js            File storage (local, R2 or SharePoint)
 ├── routes/
 │   ├── system.js             Health, status, logs
 │   ├── sync.js               Sync trigger + history
@@ -60,8 +66,9 @@ gmg-api/
 │   ├── upload.js             Image/video file uploads
 │   ├── spraying.js           Direct WP approval (legacy path)
 │   └── test.js               Test endpoints (dev only)
+├── assets/                   Certificate logo and fonts (Poppins, SIL Open Font License)
 ├── middleware/
-│   ├── apiSecret.js          x-api-secret header guard
+│   ├── apiSecret.js          x-api-secret and x-admin-secret header guards
 │   └── reviewerAuth.js       Cookie session guard
 └── logs/                     Dated log files (gmg-api-YYYY-MM-DD.log)
 ```
@@ -104,6 +111,9 @@ DB_NAME=gmg_api
 ARLO_CLIENT_ID=
 ARLO_CLIENT_SECRET=
 ARLO_PLATFORM=
+ARLO_WEBHOOK_DEBUG=false      # true = log each updated registration's status and progress
+REQUIRE_ELEARNING_BEFORE_SUBMISSION=true # false = applicants can submit, and be approved, without passing the eLearning
+ELEARNING_EMAILS_ENABLED=false # true = "Next steps" email on passing the eLearning (see "eLearning Tracking")
 SPRAY_ACADEMY_CODE=SPRA1-OA-001 # Course code(s) for the bulk sync; separate several with commas
 
 # WordPress
@@ -116,6 +126,7 @@ GOOGLE_MAPS_API_KEY=
 
 # Auth
 API_SECRET=                   # Header secret for /api/applicants and /api/arlo/keep-alive
+ADMIN_API_SECRET=             # Header secret for staff-only endpoints (logs, sync, Arlo debugging). Must differ from API_SECRET
 REVIEWER_PASSWORD=            # Reviewer login password
 SESSION_SECRET=               # Min 32 chars — signs session cookies
 
@@ -157,6 +168,8 @@ STORAGE_MODE=local
 ```bash
 npm start          # production
 npm run dev        # dev with nodemon
+npm test           # unit tests
+npm run preview:emails  # save every email in every language to previews/
 ```
 
 ### Bulk sync (one-off CLI)
@@ -171,8 +184,10 @@ Sync for real:
 npm run sync
 ```
 
-> The bulk sync writes passed applicants straight to the WordPress directory. It does
-> **not** create applicant records or send welcome emails. To re-process a single
+> The bulk sync does **not** create applicant records or change the WordPress directory;
+> only reviewer approval adds people there. It **does** email a welcome, without a
+> submission link, to everyone who passed and has no Arlo certificate, every time it runs.
+> To re-process a single
 > registration through the normal pipeline, replay its webhook instead (see
 > [Replaying a registration](#replaying-a-registration)).
 
@@ -184,7 +199,7 @@ npm run sync
 |---|---|---|---|
 | `GET` | `/` | — | Health check + endpoint list |
 | `GET` | `/api/status` | — | Uptime, last sync, counters |
-| `GET` | `/api/logs` | — | Tail today's log (`?date=YYYY-MM-DD&limit=100`) |
+| `GET` | `/api/logs` | Admin secret | Tail today's log (`?date=YYYY-MM-DD&limit=100`) |
 
 ### Auth
 
@@ -198,16 +213,18 @@ npm run sync
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/syncs` | — | Run full Arlo → WordPress sync |
-| `POST` | `/api/syncs/dry` | — | Dry run (no writes) |
-| `GET` | `/api/syncs/history` | — | Last 10 sync results (`?limit=N`) |
+| `POST` | `/api/syncs` | Admin secret | Run the bulk sync |
+| `POST` | `/api/syncs/dry` | Admin secret | Dry run (no writes) |
+| `GET` | `/api/syncs/history` | Admin secret | Last 10 sync results (`?limit=N`) |
 
 ### Arlo / Webhook
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `POST` | `/api/arlo/webhook` | — | Receives Arlo webhook events |
-| `GET` | `/api/arlo/api/webhook/history` | — | Last 20 webhook events (`?limit=N`) |
+| `GET` | `/api/arlo/api/webhook/history` | Admin secret | Last 20 webhook events (`?limit=N`) |
+| `POST` | `/api/arlo/check-elearning` | Admin secret | Run the hourly eLearning check now (`?backfill=true` for applicants of any age, without emailing them) |
+| `GET` | `/api/arlo/registrations/:id/status` | Admin secret | What Arlo says about one registration's status and progress |
 | `POST` | `/api/arlo/keep-alive` | API secret | Force an Arlo token refresh (called by the Hostinger cron) |
 
 Webhook history is in memory, so it resets when the server restarts.
@@ -234,14 +251,14 @@ Body: `multipart/form-data` with `submissionId`, `fileType` (`image` or `video`)
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/reviews/:submissionId/approve` | Reviewer session | Approve → assign license, add to WordPress |
+| `POST` | `/api/reviews/:submissionId/approve` | Reviewer session | Approve, or finish an approval with a failed step (see Certificates) |
 | `POST` | `/api/reviews/:submissionId/reject` | Reviewer session | Reject → email applicant with new link |
 
 ### Spraying (legacy)
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/spraying/approve` | — | Direct WP approval by Arlo registration ID |
+| `POST` | `/api/spraying/approve` | Admin secret | Direct WP approval by Arlo registration ID |
 
 ## Authentication
 
@@ -251,6 +268,10 @@ time-limited email token (`POST /api/auth/token`). A signed HMAC cookie is set (
 **API secret** — `GET /api/applicants` and related protected routes require the header
 `x-api-secret: <API_SECRET>` for machine-to-machine access from the frontend. The
 `/api/arlo/keep-alive` endpoint uses the same header.
+
+**Admin secret** — staff-only endpoints require `x-admin-secret: <ADMIN_API_SECRET>`.
+The API secret isn't enough for these: the frontend's public proxy adds it to every request
+it forwards. If `ADMIN_API_SECRET` isn't set, these endpoints return 500.
 
 **Reviewer tokens** — single-use, time-limited (default 7 days, set by
 `REVIEWER_TOKEN_EXPIRY_DAYS`) tokens emailed to the reviewer when an applicant submits.
@@ -263,7 +284,11 @@ Five tables, auto-created on startup:
 ```
 applicants        — one row per Arlo registrant
   id, arlo_registration_id, course_code, license_number, certification_date,
-  name, email, phone_number, company, address, suburb, city, state, post_code, country
+  name, email, phone_number, company, address, suburb, city, state, post_code, country,
+  elearning_status (not_started | in_progress | passed), elearning_passed_at,
+  arlo_certificate_sent_at, next_steps_email_sent_at, fail_email_sent_at,
+  welcome_email_pending, next_steps_email_pending (1 = due but not sent yet),
+  certificate_url, certificate_email_sent_at, directory_added_at, directory_post_id
 
 submissions       — one per applicant (reset on rejection, new code issued)
   id, applicant_id, unique_code, video_url,
@@ -280,7 +305,74 @@ oauth_tokens      — current Arlo refresh token (one row, provider = 'arlo')
   provider, refresh_token, updated_at
 ```
 
-License numbers follow the format `GMG-TXR-YYYY-NNNN` (sequential within the year).
+Certificate (license) numbers follow the format `GMG-TXR-YYYY-NNNN`, one after the
+highest number of the year.
+
+## Certificates
+
+Approving an application:
+
+1. gives the applicant the next certificate number
+2. makes the PDF certificate (`lib/certificate.js`) and stores it in SharePoint, or R2 if
+   SharePoint fails (on disk with `STORAGE_MODE=local`)
+3. adds them to the WordPress directory, if they consented, or updates their entry
+4. emails them the "You're certified" email with the PDF attached
+
+Each step is recorded in `applicants` once done. If one fails, an alert is sent and the
+reviewer portal shows **Finish approval**, which retries only the steps still missing (as
+does calling approve again). Approvals from before certificates existed show the button
+too: finishing them sends the certificate email.
+
+To see the certificate, `npm run preview:emails -- approve` saves a sample PDF in `previews/`.
+
+## eLearning Tracking
+
+Each `Registration.Updated` webhook re-reads the registration and updates
+`applicants.elearning_status`. It only moves forward: once passed, later changes in Arlo
+don't undo it. The rule for "passed" is `isElearningPassed` in `lib/elearning.js`.
+
+Every hour (at :15) the server also re-checks applicants from the last 60 days who haven't
+passed, and retries welcome and "Next steps" emails that failed to send. Look for
+`[ELEARNING]` in the logs. As a backup for when the app is asleep, add a Hostinger cron job:
+
+```bash
+curl -fsS -X POST -H "x-admin-secret: <ADMIN_API_SECRET>" https://api.thermal-xr.com/api/arlo/check-elearning
+```
+
+### The gate
+
+Unless `REQUIRE_ELEARNING_BEFORE_SUBMISSION=false`, applicants who haven't passed:
+
+- see a "Please complete the Spray Academy eLearning first" page on their submission link
+  (`GET /api/applicants/code/:code` returns `elearningRequired: true` and the eLearning link)
+- can't upload or submit (`403` with `code: "elearning_required"`)
+- can't be approved; rejecting still works
+
+The reviewer portal shows each applicant's eLearning status. It's on by default, so set it to
+`false` before deploying, and keep it off until `isElearningPassed` is confirmed and the
+backfill has run. Otherwise it blocks every applicant who has already passed.
+
+### Switching on the new emails
+
+| `ELEARNING_EMAILS_ENABLED` | Welcome email | When the eLearning is passed |
+|---|---|---|
+| not `true` (default) | All five steps, with the submission link | Nothing is sent |
+| `true` | The eLearning only | "Next steps" email, with the submission link |
+
+1. Confirm `isElearningPassed` matches what Arlo really sends. If it's wrong, nobody new
+   would get their submission link.
+2. Record everyone who has already passed, without emailing them:
+   ```bash
+   curl -X POST -H "x-admin-secret: <ADMIN_API_SECRET>" "https://api.thermal-xr.com/api/arlo/check-elearning?backfill=true"
+   ```
+   Wait for `[ELEARNING] Backfill: ...` in the logs.
+3. Set `ELEARNING_EMAILS_ENABLED=true` and `REQUIRE_ELEARNING_BEFORE_SUBMISSION=true`, and restart.
+
+Don't switch it back off afterwards: anyone sent the short welcome email who then passes
+wouldn't get their submission link.
+
+To try it locally, open `/tests/elearning-passed?id=<ARLO_ID>` for an existing applicant. Set
+`EMAIL_TEST_MODE=true` first, or it emails them.
 
 ## Arlo Token
 
@@ -357,9 +449,28 @@ curl -X POST https://api.thermal-xr.com/api/arlo/webhook \
 ```
 
 Check the result with `GET /api/arlo/api/webhook/history`: the newest entry should show
-`"ok": true`. Only replay once. Every successful replay creates a new applicant record
-and emails the applicant again. Use curl rather than Postman: Hostinger's CDN blocks
+`"ok": true`. Replaying is safe: it never creates a second applicant or repeats an email that
+was already sent. Use curl rather than Postman: Hostinger's CDN blocks
 Postman's default User-Agent with a 403.
+
+### Inspecting a registration
+
+To see what Arlo says about a learner's status, outcome and progress:
+
+```bash
+curl -H "x-admin-secret: <ADMIN_API_SECRET>" https://api.thermal-xr.com/api/arlo/registrations/<ARLO_ID>/status
+```
+
+On the server, `node scripts/inspect-registration.js <ARLO_ID>` prints the same. Don't run it
+locally against a copy of the production database: Arlo's refresh token is single-use, so
+production would lose its login.
+
+To record the same fields each time Arlo sends `Registration.Updated`, set
+`ARLO_WEBHOOK_DEBUG=true`, restart, and look for `[ARLO DEBUG]` in the logs:
+
+```bash
+curl -H "x-admin-secret: <ADMIN_API_SECRET>" "https://api.thermal-xr.com/api/logs?limit=500" | grep -o '[^"]*ARLO DEBUG[^"]*'
+```
 
 ## Error Alerts
 
