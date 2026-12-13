@@ -8,7 +8,10 @@ const CASES = [
   [{ Status: 'Approved', ProgressPercent: '0' }, 'not_started'],
   [{ Status: 'Approved', ProgressPercent: '40' }, 'in_progress'],
   [{ Status: 'Approved', ProgressStatus: 'InProgress' }, 'in_progress'],
-  [{ Status: 'Approved', Outcome: 'Pass' }, 'not_started'], // not enough by itself
+  [{ Status: 'Approved', Outcome: 'Pass' }, 'passed'],
+  [{ Status: 'PendingApproval', Outcome: 'Pass' }, 'passed'], // seen in Arlo (registration 31)
+  [{ Status: 'Approved', CompletedDateTime: '2026-08-20T02:56:29' }, 'passed'],
+  [{ Status: 'Approved', CompletedDateTime: '' }, 'not_started'],
   [{ Status: 'Approved', Outcome: 'Fail' }, 'in_progress'],
   [{ Status: 'Cancelled' }, 'not_started'],
   [{ Status: 'Completed' }, 'passed'],
