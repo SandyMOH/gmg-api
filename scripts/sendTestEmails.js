@@ -37,6 +37,7 @@ const fs = require('fs');
 const path = require('path');
 const { COURSE_LANGUAGES } = require('../lib/courseCodes');
 const { buildApplyLink } = require('../lib/applyLink');
+const { generateCertificatePdf } = require('../lib/certificate');
 const {
   sendWelcomeEmail, sendNextStepsEmail, sendFailEmail, sendApprovalEmail, sendRejectionEmail, notifyReviewer,
 } = require('../lib/emailSender');
@@ -55,8 +56,11 @@ const APPLICANT_EMAILS = {
   'welcome-old': (courseCode) => sendWelcome('false', courseCode),
   'next-steps': (courseCode) => sendNextStepsEmail({ fullName: name, email, uniqueCode: 'TEST', courseCode }),
   fail: (courseCode) => sendFailEmail({ fullName: name, email, arloRegistrationId: 'TEST', courseCode }),
-  approve: (courseCode) => sendApprovalEmail({
-    name, email, licenseNumber: 'GMG-TXR-TEST', certificationDate: today, inDirectory: true, courseCode,
+  approve: async (courseCode) => sendApprovalEmail({
+    name, email, licenseNumber: 'GMG-TXR-2026-0001', certificationDate: today, inDirectory: true, courseCode,
+    certificatePdf: await generateCertificatePdf({
+      name, company: 'Test Company', certificateNumber: 'GMG-TXR-2026-0001', certificationDate: today,
+    }),
   }),
   reject: (courseCode) => sendRejectionEmail({
     name, email, reviewerNotes: 'Sample feedback from the reviewer.', newApplyLink: buildApplyLink('TEST', courseCode), courseCode,
@@ -75,6 +79,9 @@ function savePreview(label) {
   const file = path.join(PREVIEW_DIR, label.replace(' ', '-'));
   fs.writeFileSync(`${file}.html`, previewed.html);
   fs.writeFileSync(`${file}.txt`, `Subject: ${previewed.subject}\n\n${previewed.text}`);
+  for (const attachment of previewed.attachments || []) {
+    fs.writeFileSync(path.join(PREVIEW_DIR, attachment.filename), attachment.content);
+  }
 }
 
 // One page linking to every preview saved so far

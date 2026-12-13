@@ -22,8 +22,8 @@ Applicant clicks submission link
     └── Submits application
 
 Reviewer gets notified by email (with time-limited review link)
-    ├── Approve → assigns GMG-TXR-YYYY-NNNN license, adds to WordPress directory,
-    │             emails the applicant their license number + directory link
+    ├── Approve → assigns GMG-TXR-YYYY-NNNN certificate number, stores the PDF certificate,
+    │             adds to WordPress directory (with consent), emails the certificate
     └── Reject  → sends feedback + new submission link to applicant
 ```
 
@@ -43,6 +43,8 @@ gmg-api/
 │   ├── registrationLock.js   Handles one registration at a time
 │   ├── elearning.js          The rule for "passed the eLearning"
 │   ├── elearningPoller.js    Hourly eLearning check, in case a webhook is missed
+│   ├── approval.js           Approving: number, certificate, directory, email
+│   ├── certificate.js        The PDF certificate (pdf-lib)
 │   ├── syncRunner.js         Bulk sync runner
 │   ├── db.js                 MySQL — applicants, submissions, reviewer tokens
 │   ├── auth.js               HMAC-signed session tokens (24h)
@@ -53,7 +55,7 @@ gmg-api/
 │   ├── teamsAlert.js         Error alerts to a Microsoft Teams channel
 │   ├── logger.js             Dated file logging
 │   ├── state.js              In-memory sync/webhook history
-│   └── storage.js            File storage (local or SharePoint)
+│   └── storage.js            File storage (local, R2 or SharePoint)
 ├── routes/
 │   ├── system.js             Health, status, logs
 │   ├── sync.js               Sync trigger + history
@@ -64,6 +66,7 @@ gmg-api/
 │   ├── upload.js             Image/video file uploads
 │   ├── spraying.js           Direct WP approval (legacy path)
 │   └── test.js               Test endpoints (dev only)
+├── assets/                   Certificate logo and fonts (Poppins, SIL Open Font License)
 ├── middleware/
 │   ├── apiSecret.js          x-api-secret and x-admin-secret header guards
 │   └── reviewerAuth.js       Cookie session guard
@@ -248,7 +251,7 @@ Body: `multipart/form-data` with `submissionId`, `fileType` (`image` or `video`)
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/reviews/:submissionId/approve` | Reviewer session | Approve → assign license, add to WordPress |
+| `POST` | `/api/reviews/:submissionId/approve` | Reviewer session | Approve, or finish an approval with a failed step (see Certificates) |
 | `POST` | `/api/reviews/:submissionId/reject` | Reviewer session | Reject → email applicant with new link |
 
 ### Spraying (legacy)
@@ -284,7 +287,8 @@ applicants        — one row per Arlo registrant
   name, email, phone_number, company, address, suburb, city, state, post_code, country,
   elearning_status (not_started | in_progress | passed), elearning_passed_at,
   arlo_certificate_sent_at, next_steps_email_sent_at, fail_email_sent_at,
-  welcome_email_pending, next_steps_email_pending (1 = due but not sent yet)
+  welcome_email_pending, next_steps_email_pending (1 = due but not sent yet),
+  certificate_url, certificate_email_sent_at, directory_added_at, directory_post_id
 
 submissions       — one per applicant (reset on rejection, new code issued)
   id, applicant_id, unique_code, video_url,
@@ -301,7 +305,25 @@ oauth_tokens      — current Arlo refresh token (one row, provider = 'arlo')
   provider, refresh_token, updated_at
 ```
 
-License numbers follow the format `GMG-TXR-YYYY-NNNN` (sequential within the year).
+Certificate (license) numbers follow the format `GMG-TXR-YYYY-NNNN`, one after the
+highest number of the year.
+
+## Certificates
+
+Approving an application:
+
+1. gives the applicant the next certificate number
+2. makes the PDF certificate (`lib/certificate.js`) and stores it in SharePoint, or R2 if
+   SharePoint fails (on disk with `STORAGE_MODE=local`)
+3. adds them to the WordPress directory, if they consented, or updates their entry
+4. emails them the "You're certified" email with the PDF attached
+
+Each step is recorded in `applicants` once done. If one fails, an alert is sent and the
+reviewer portal shows **Finish approval**, which retries only the steps still missing (as
+does calling approve again). Approvals from before certificates existed show the button
+too: finishing them sends the certificate email.
+
+To see the certificate, `npm run preview:emails -- approve` saves a sample PDF in `previews/`.
 
 ## eLearning Tracking
 

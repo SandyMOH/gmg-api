@@ -21,7 +21,11 @@ replaceModule('../lib/db', {
   createReviewerToken: async () => ({ token: 't' }),
   addSubmissionImages: async () => [],
   updateSubmissionFiles: record('upload'),
-  countCertificatesForYear: async () => 0,
+  withLock: (name, timeout, fn) => fn(),
+  assignLicenseNumber: async () => 'GMG-TXR-2026-0001',
+  setCertificateUrl: async () => {},
+  markAddedToDirectory: async () => {},
+  markCertificateEmailSent: async () => {},
   updateSubmissionStatus: async (id, status) => { calls.push(status); },
   resetSubmission: async () => 'new-code',
 });
@@ -29,8 +33,14 @@ replaceModule('../lib/emailSender', {
   notifyReviewer: async () => {}, sendErrorAlert: async () => {}, submissionAlertData: () => ({}),
   sendApprovalEmail: async () => ({ sent: true }), sendRejectionEmail: record('reject'),
 });
-replaceModule('../lib/storage', { uploadFile: async () => ({ url: 'https://example.com/video.mp4' }) });
-replaceModule('../lib/clients', { wp: { createApplicator: async () => ({}) }, geocoder: { geocode: async () => null } });
+replaceModule('../lib/storage', {
+  uploadFile: async () => ({ url: 'https://example.com/video.mp4' }),
+  uploadCertificate: async () => ({ url: 'https://example.com/certificate.pdf' }),
+});
+replaceModule('../lib/clients', {
+  wp: { createApplicator: async () => ({}), findByArloIdLive: async () => null },
+  geocoder: { geocode: async () => null },
+});
 replaceModule('../middleware/reviewerAuth', { requireReviewer: (req, res, next) => next() });
 
 const app = express();
