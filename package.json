@@ -1,6 +1,6 @@
 {
   "name": "gmg-api",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "GMG integration API - Arlo sync, webhook, and email automation for the Spray Academy / applicator directory",
   "main": "index.js",
   "scripts": {
