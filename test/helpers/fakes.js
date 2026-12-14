@@ -12,7 +12,9 @@ function setup() {
     applicants: [],    // rows as returned by getApplicantsByRegistration
     sent: [],          // emails sent: 'welcome:<registration ID>'
     alerts: [],
+    alertMessages: [],
     emailWorks: true,
+    emailError: { error: 'SMTP is down' }, // what a failed send returns
     arloError: null,
   };
 
@@ -59,7 +61,7 @@ function setup() {
   };
 
   const send = (type) => async ({ arloRegistrationId }) => {
-    if (!world.emailWorks) return { sent: false, error: 'SMTP is down' };
+    if (!world.emailWorks) return { sent: false, ...world.emailError };
     world.sent.push(`${type}:${arloRegistrationId}`);
     return { sent: true };
   };
@@ -70,12 +72,18 @@ function setup() {
     sendWelcomeEmail: send('welcome'),
     sendNextStepsEmail: send('next-steps'),
     sendFailEmail: send('fail'),
-    sendErrorAlert: async (step) => { world.alerts.push(step); },
+    sendErrorAlert: async (step, message) => {
+      world.alerts.push(step);
+      world.alertMessages.push(message);
+    },
   });
 
   // Back to a clean state, with the "passed" emails switched on
   world.reset = () => {
-    Object.assign(world, { registrations: {}, applicants: [], sent: [], alerts: [], emailWorks: true, arloError: null });
+    Object.assign(world, {
+      registrations: {}, applicants: [], sent: [], alerts: [], alertMessages: [],
+      emailWorks: true, emailError: { error: 'SMTP is down' }, arloError: null,
+    });
     process.env.ELEARNING_EMAILS_ENABLED = 'true';
   };
   world.reset();

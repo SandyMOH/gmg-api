@@ -89,6 +89,21 @@ test('an email that fails is retried, and alerts only once', async () => {
   assert.deepStrictEqual(world.sent, ['welcome:1']);
 });
 
+test('the alert says a failed email was not sent', async () => {
+  world.emailWorks = false;
+  await arloSays(APPROVED);
+  assert.match(world.alertMessages[0], /did NOT get this email: SMTP is down\. It will be sent again within the hour/);
+});
+
+test('when the connection drops, the alert says the email may have arrived', async () => {
+  world.emailWorks = false;
+  world.emailError = { error: 'Connection closed unexpectedly', code: 'ECONNECTION' };
+  await arloSays(APPROVED);
+  assert.match(world.alertMessages[0], /MAY OR MAY NOT have arrived/);
+  assert.match(world.alertMessages[0], /within the hour, so they may get it twice/);
+  assert.doesNotMatch(world.alertMessages[0], /did NOT get/);
+});
+
 test('next steps that fail are retried, replacing a welcome that never went out', async () => {
   world.emailWorks = false;
   await arloSays(APPROVED);
