@@ -85,6 +85,7 @@ function setup() {
       emailWorks: true, emailError: { error: 'SMTP is down' }, arloError: null,
     });
     process.env.ELEARNING_EMAILS_ENABLED = 'true';
+    delete process.env.WELCOME_EMAIL_ENABLED;
   };
   world.reset();
   return world;

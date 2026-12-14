@@ -54,6 +54,33 @@ test('the status is tracked but nothing is emailed while the emails are switched
   assert.deepStrictEqual(world.sent, ['welcome:1']);
 });
 
+test('with the welcome email switched off, only the next steps email is sent', async () => {
+  process.env.WELCOME_EMAIL_ENABLED = 'false';
+  await arloSays(APPROVED, 2);
+  assert.strictEqual(world.applicants.length, 1);
+  assert.deepStrictEqual(world.sent, []);
+  await arloSays(PASSED);
+  assert.deepStrictEqual(world.sent, ['next-steps:1']);
+});
+
+test('a welcome email still waiting to go out is dropped once it is switched off', async () => {
+  world.emailWorks = false;
+  await arloSays(APPROVED);
+  world.emailWorks = true;
+  process.env.WELCOME_EMAIL_ENABLED = 'false';
+  await arloSays(APPROVED);
+  assert.deepStrictEqual(world.sent, []);
+  assert.strictEqual(world.applicants[0].welcome_email_pending, 0);
+});
+
+test('the welcome email is still sent while the next steps email is off', async () => {
+  // Without the next steps email, the welcome email is how they get their submission link
+  process.env.WELCOME_EMAIL_ENABLED = 'false';
+  process.env.ELEARNING_EMAILS_ENABLED = 'false';
+  await arloSays(APPROVED);
+  assert.deepStrictEqual(world.sent, ['welcome:1']);
+});
+
 test('someone who has already submitted is not sent next steps', async () => {
   await arloSays(APPROVED);
   world.applicants[0].submission_status = 'submitted';

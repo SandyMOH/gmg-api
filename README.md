@@ -114,6 +114,7 @@ ARLO_PLATFORM=
 ARLO_WEBHOOK_DEBUG=false      # true = log each updated registration's status and progress
 REQUIRE_ELEARNING_BEFORE_SUBMISSION=true # false = applicants can submit, and be approved, without passing the eLearning
 ELEARNING_EMAILS_ENABLED=false # true = "Next steps" email on passing the eLearning (see "eLearning Tracking")
+WELCOME_EMAIL_ENABLED=true    # false = no welcome email from us, only Arlo's eLearning email (needs ELEARNING_EMAILS_ENABLED=true)
 SPRAY_ACADEMY_CODE=SPRA1-OA-001 # Course code(s) for the bulk sync; separate several with commas
 
 # WordPress
@@ -370,6 +371,11 @@ backfill has run. Otherwise it blocks every applicant who has already passed.
 
 Don't switch it back off afterwards: anyone sent the short welcome email who then passes
 wouldn't get their submission link.
+
+Arlo already emails the eLearning link when someone registers ("Registrant elearning
+instructions"). To leave that as the only email at sign-up, set `WELCOME_EMAIL_ENABLED=false`.
+This only works with `ELEARNING_EMAILS_ENABLED=true`: otherwise our welcome email is how
+applicants get their submission link, so it is still sent.
 
 To try it locally, open `/tests/elearning-passed?id=<ARLO_ID>` for an existing applicant. Set
 `EMAIL_TEST_MODE=true` first, or it emails them.
