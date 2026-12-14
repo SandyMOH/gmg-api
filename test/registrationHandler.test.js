@@ -6,6 +6,7 @@ const { handleRegistration, checkRegistration } = require('../lib/registrationHa
 const PASSED = { Status: 'Completed', Outcome: 'Pass' };
 const FAILED = { Status: 'Completed', Outcome: 'Fail' };
 const APPROVED = { Status: 'Approved' };
+const CANCELLED = { Status: 'Cancelled' };
 
 async function arloSays(registration, times = 1) {
   world.registrations['1'] = registration;
@@ -79,6 +80,39 @@ test('the welcome email is still sent while the next steps email is off', async 
   process.env.ELEARNING_EMAILS_ENABLED = 'false';
   await arloSays(APPROVED);
   assert.deepStrictEqual(world.sent, ['welcome:1']);
+});
+
+test('cancelling the registration in Arlo deletes the applicant', async () => {
+  await arloSays(APPROVED);
+  const result = await (world.registrations['1'] = CANCELLED, handleRegistration('1'));
+  assert.strictEqual(result.action, 'deleted');
+  assert.strictEqual(world.applicants.length, 0);
+  // and a webhook for it afterwards creates nothing
+  await arloSays(CANCELLED);
+  assert.strictEqual(world.applicants.length, 0);
+  assert.deepStrictEqual(world.sent, ['welcome:1']);
+});
+
+test('someone who has submitted is deleted too when cancelled', async () => {
+  await arloSays(APPROVED);
+  world.applicants[0].submission_status = 'submitted';
+  await arloSays(CANCELLED);
+  assert.strictEqual(world.applicants.length, 0);
+});
+
+test('an approved applicant is kept when cancelled', async () => {
+  await arloSays(APPROVED);
+  world.applicants[0].submission_status = 'approved';
+  const result = await (world.registrations['1'] = CANCELLED, handleRegistration('1'));
+  assert.strictEqual(result.action, 'none');
+  assert.strictEqual(world.applicants.length, 1);
+});
+
+test('the hourly check deletes a cancelled registration the webhook missed', async () => {
+  await arloSays(APPROVED);
+  world.registrations['1'] = CANCELLED;
+  await checkRegistration('1');
+  assert.strictEqual(world.applicants.length, 0);
 });
 
 test('someone who has already submitted is not sent next steps', async () => {

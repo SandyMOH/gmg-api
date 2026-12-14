@@ -48,6 +48,11 @@ function setup() {
       return id;
     },
     createSubmission: async () => ({ id: 'submission', uniqueCode: 'code' }),
+    deleteApplicant: async (id) => {
+      if (byId(id).submission_status === 'approved') return false;
+      world.applicants = world.applicants.filter((a) => a.id !== id);
+      return true;
+    },
     updateElearning: async (id, { status, nextStepsApplicantId }) => {
       for (const a of byRegistration(id)) {
         a.elearning_status = status;
